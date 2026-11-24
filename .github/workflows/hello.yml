@@ -1,0 +1,24 @@
+name: First GitHub Actions
+
+on:
+  push:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+jobs:
+  hello:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Print environment
+        run: |
+          echo "Hello GitHub Actions!"
+          echo "CI Pipeline Started"
+
+      - name: Show project files
+        run: ls -la

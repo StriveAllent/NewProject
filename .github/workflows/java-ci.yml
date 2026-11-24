@@ -225,15 +225,30 @@ jobs:
             --output text)
 
           echo "SSM Command ID: $COMMAND_ID"
-
+          
+          
           echo "===== Wait for Deployment ====="
 
-          aws ssm wait command-executed \
-            --region "$EC2_REGION" \
-            --command-id "$COMMAND_ID" \
-            --instance-id "$EC2_INSTANCE_ID" \
-            --cli-waiter-delay 5 \
-            --cli-waiter-max-attempts 60 || true
+          STATUS="InProgress"
+
+          for i in {1..60}; do
+            sleep 5
+
+            STATUS=$(aws ssm get-command-invocation \
+              --region "$EC2_REGION" \
+              --command-id "$COMMAND_ID" \
+              --instance-id "$EC2_INSTANCE_ID" \
+              --query "Status" \
+              --output text)
+
+            echo "Deployment status ($i/60): $STATUS"
+
+            case "$STATUS" in
+              Success|Failed|TimedOut|Cancelled|Undeliverable|Terminated)
+                break
+                ;;
+            esac
+          done
 
           echo "===== Get Deployment Result ====="
 
@@ -249,6 +264,6 @@ jobs:
           STATUS=$(jq -r '.Status' deploy-result.json)
 
           if [ "$STATUS" != "Success" ]; then
-            echo "Deployment failed: $STATUS"
+            echo "Deployment failed or timed out: $STATUS"
             exit 1
           fi

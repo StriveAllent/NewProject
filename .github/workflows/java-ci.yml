@@ -8,8 +8,10 @@ on:
 
   workflow_dispatch:
 
+# GitHub OIDC 必须具有 id-token: write 权限
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   build:
@@ -29,14 +31,16 @@ jobs:
           --health-retries 12
           --health-start-period 30s
 
-    # 设置 Kafka 连接地址
+    # Kafka 连接地址
     env:
       KAFKA_BOOTSTRAP_SERVERS: localhost:9092
 
     steps:
+      # 1. Checkout
       - name: Checkout source code
         uses: actions/checkout@v4
 
+      # 2. 创建 Kafka Topic
       - name: Create Kafka Topic
         run: |
           docker exec ${{ job.services.kafka.id }} \
@@ -48,6 +52,7 @@ jobs:
             --partitions 1 \
             --replication-factor 1
 
+      # 3. 配置 JDK 17
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -55,16 +60,17 @@ jobs:
           java-version: '17'
           cache: maven
 
+      # 4. 检查环境
       - name: Check Java and Maven
         run: |
           java -version
           ./mvnw -version
 
-      # 等待 Kafka 健康检查通过后执行 Maven
+      # 5. Maven 构建和测试
       - name: Build with Maven
         run: ./mvnw -B clean package
 
-
+      # 6. 构建 Docker 镜像
       - name: Build Docker Image
         run: |
           IMAGE_TAG="${GITHUB_SHA::7}"
@@ -75,6 +81,32 @@ jobs:
 
           docker images orderservice:${IMAGE_TAG}
 
+      # 7. 使用 GitHub OIDC 获取 AWS 临时凭证
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      # 8. 登录 Amazon ECR
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # 9. 推送 Docker 镜像
+      - name: Push Docker Image to ECR
+        env:
+          ECR_REGISTRY: 782981553712.dkr.ecr.eu-north-1.amazonaws.com
+          ECR_REPOSITORY: orderservice
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker tag orderservice:${GITHUB_SHA::7} \
+            $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
+
+          docker push \
+            $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
+
+      # 10. 上传 JAR Artifact
       - name: Upload JAR artifact
         uses: actions/upload-artifact@v4
         with:

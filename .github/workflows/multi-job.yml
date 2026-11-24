@@ -1,0 +1,47 @@
+# Pipelin的名称
+name: Multi Job Pipeline
+
+# 推送main 分支的时候触发工作流
+on:
+  push:
+    branches:
+      - main
+
+# OCID权限配置
+permissions:
+  contents: read
+
+# 配置workflow
+jobs:
+  build:
+    name: Build Springboot Application
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check Out
+        uses: actions/checkout@v4
+
+      - name: Setup JDK
+        uses: actions/setup-java
+        with:
+          distribution: corretto
+          java-version: "17"
+
+      - name: Maven Build
+        run: ./mvnw -B clean package
+  docker:
+    name: Docker Job
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Show Docker Version
+        run:  docker --version
+
+  deploy:
+    name: Deploy Application
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Show Deploy message
+        run:  echo "Ready to deploy to EC2"
+

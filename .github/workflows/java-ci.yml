@@ -120,12 +120,12 @@ jobs:
       # 11. 通过 SSM 自动部署到 EC2
       - name: Deploy to EC2 via SSM
         env:
-          AWS_REGION: ${{ secrets.AWS_REGION }}
           EC2_REGION: us-east-1
           EC2_INSTANCE_ID: i-0c987516af058b95d
           ECR_REGISTRY: 782981553712.dkr.ecr.eu-north-1.amazonaws.com
           ECR_REPOSITORY: orderservice
           IMAGE_TAG: ${{ github.sha }}
+
         run: |
           set -euo pipefail
 
@@ -133,6 +133,7 @@ jobs:
 
           echo "Deploying image: $IMAGE"
 
+          # 生成发往 EC2 的远程部署脚本
           DEPLOY_SCRIPT=$(cat <<EOF
           set -eu
 
@@ -140,6 +141,7 @@ jobs:
           ECR_REGISTRY="${ECR_REGISTRY}"
 
           echo "===== ECR Login ====="
+
           aws ecr get-login-password --region eu-north-1 \
             | docker login --username AWS --password-stdin "\$ECR_REGISTRY"
 
@@ -147,7 +149,9 @@ jobs:
           docker pull "\$IMAGE"
 
           echo "===== Save Old Container ====="
+
           OLD_IMAGE=""
+
           if docker inspect orderservice >/dev/null 2>&1; then
             OLD_IMAGE=\$(docker inspect --format='{{.Config.Image}}' orderservice)
           fi
@@ -157,7 +161,24 @@ jobs:
           echo "===== Stop Old Container ====="
           docker rm -f orderservice || true
 
+          rollback() {
+            echo "===== Rollback ====="
+
+            docker rm -f orderservice || true
+
+            if [ -n "\$OLD_IMAGE" ]; then
+              docker run -d \
+                --name orderservice \
+                --restart unless-stopped \
+                -p 8090:8090 \
+                "\$OLD_IMAGE"
+            else
+              echo "No old image available for rollback."
+            fi
+          }
+
           echo "===== Start New Container ====="
+
           if ! docker run -d \
             --name orderservice \
             --restart unless-stopped \
@@ -165,20 +186,12 @@ jobs:
             "\$IMAGE"; then
 
             echo "New container failed to start."
-
-            if [ -n "\$OLD_IMAGE" ]; then
-              echo "===== Rollback ====="
-              docker run -d \
-                --name orderservice \
-                --restart unless-stopped \
-                -p 8090:8090 \
-                "\$OLD_IMAGE"
-            fi
-
+            rollback
             exit 1
           fi
 
           echo "===== Verify Container ====="
+
           sleep 10
 
           STATUS=\$(docker inspect --format='{{.State.Status}}' orderservice)
@@ -187,17 +200,7 @@ jobs:
             echo "Container status: \$STATUS"
             docker logs --tail 100 orderservice || true
 
-            docker rm -f orderservice || true
-
-            if [ -n "\$OLD_IMAGE" ]; then
-              echo "===== Rollback ====="
-              docker run -d \
-                --name orderservice \
-                --restart unless-stopped \
-                -p 8090:8090 \
-                "\$OLD_IMAGE"
-            fi
-
+            rollback
             exit 1
           fi
 
@@ -206,6 +209,7 @@ jobs:
           EOF
           )
 
+          # 转换成 SSM 所需 JSON
           jq -n --arg commands "$DEPLOY_SCRIPT" \
             '{commands: [$commands]}' > ssm-params.json
 
@@ -230,6 +234,8 @@ jobs:
             --instance-id "$EC2_INSTANCE_ID" \
             --cli-waiter-delay 5 \
             --cli-waiter-max-attempts 60 || true
+
+          echo "===== Get Deployment Result ====="
 
           aws ssm get-command-invocation \
             --region "$EC2_REGION" \

@@ -127,7 +127,20 @@ jobs:
           set -euo pipefail
           
           aws sts get-caller-identity
-          aws configure get region
+          echo "===== AWS Region ====="
+          echo "$AWS_REGION"
+          
+          echo "===== EC2 Instance ====="
+          echo "$EC2_INSTANCE_ID"
+          
+          
+          echo "===== SSM Managed Node Lookup ====="
+          aws ssm describe-instance-information \
+            --region "$AWS_REGION" \
+            --filters "Key=InstanceIds,Values=$EC2_INSTANCE_ID" \
+            --query 'InstanceInformationList[].{InstanceId:InstanceId,PingStatus:PingStatus,ResourceType:ResourceType}' \
+            --output table
+
           echo "AWS_REGION=$AWS_REGION"
           echo "EC2_INSTANCE_ID=$EC2_INSTANCE_ID"
           IMAGE="${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"

@@ -119,6 +119,7 @@ jobs:
       - name: Deploy to EC2 via SSM
         env:
           AWS_REGION: ${{ secrets.AWS_REGION }}
+          EC2_REGION: us-east-1
           EC2_INSTANCE_ID: i-0c987516af058b95d
           ECR_REGISTRY: 782981553712.dkr.ecr.eu-north-1.amazonaws.com
           ECR_REPOSITORY: orderservice
@@ -131,14 +132,14 @@ jobs:
 
           echo "===== Check EC2 Instance ====="
           aws ec2 describe-instances \
-            --region eu-north-1 \
+            --region "$EC2_REGION" \
             --instance-ids "$EC2_INSTANCE_ID" \
             --query 'Reservations[].Instances[].{ID:InstanceId,State:State.Name}' \
             --output json
 
           echo "===== Check SSM Managed Node ====="
           aws ssm describe-instance-information \
-            --region eu-north-1 \
+            --region "$EC2_REGION" \
             --filters "Key=InstanceIds,Values=$EC2_INSTANCE_ID" \
             --query 'InstanceInformationList[].{ID:InstanceId,Ping:PingStatus,Resource:ResourceType}' \
             --output json

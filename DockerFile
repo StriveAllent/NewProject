@@ -1,0 +1,14 @@
+# 使用 Java 17 运行环境
+FROM eclipse-temurin:17-jre
+
+# 设置容器工作目录
+WORKDIR /app
+
+# 将 Maven 打包生成的 jar 复制到容器
+COPY target/*.jar app.jar
+
+# 暴露 Spring Boot 端口
+EXPOSE 8090
+
+# 启动 Spring Boot
+ENTRYPOINT ["java", "-jar", "app.jar"]

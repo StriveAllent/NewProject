@@ -114,3 +114,80 @@ jobs:
           path: target/*.jar
           if-no-files-found: error
           retention-days: 7
+
+      # 11. 通过 SSM 部署到 EC2
+      - name: Deploy to EC2 via SSM
+        env:
+          AWS_REGION: ${{ secrets.AWS_REGION }}
+          EC2_INSTANCE_ID: i-0c987516af058b95d
+          ECR_REGISTRY: 782981553712.dkr.ecr.eu-north-1.amazonaws.com
+          ECR_REPOSITORY: orderservice
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          IMAGE="${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
+
+          echo "Deploying image: ${IMAGE}"
+
+          DEPLOY_SCRIPT=$(cat <<EOF
+          set -e
+
+          echo "Logging in to ECR..."
+          aws ecr get-login-password --region ${AWS_REGION} | docker login --username AWS --password-stdin ${ECR_REGISTRY}
+
+          echo "Pulling image..."
+          docker pull ${IMAGE}
+
+          echo "Removing old container..."
+          docker rm -f orderservice || true
+
+          echo "Starting new container..."
+          docker run -d \
+            --name orderservice \
+            --restart unless-stopped \
+            -p 8090:8090 \
+            ${IMAGE}
+
+          echo "Checking container..."
+          docker ps --filter name=orderservice
+          EOF
+          )
+
+          jq -n --arg commands "$DEPLOY_SCRIPT" \
+            '{commands: [$commands]}' > ssm-params.json
+
+          COMMAND_ID=$(aws ssm send-command \
+            --region "$AWS_REGION" \
+            --instance-ids "$EC2_INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --comment "Deploy orderservice from GitHub Actions" \
+            --parameters file://ssm-params.json \
+            --query "Command.CommandId" \
+            --output text)
+
+          echo "SSM Command ID: $COMMAND_ID"
+
+          aws ssm wait command-executed \
+            --region "$AWS_REGION" \
+            --command-id "$COMMAND_ID" \
+            --instance-id "$EC2_INSTANCE_ID" \
+            --cli-waiter-delay 5 \
+            --cli-waiter-max-attempts 60 || true
+
+          aws ssm get-command-invocation \
+            --region "$AWS_REGION" \
+            --command-id "$COMMAND_ID" \
+            --instance-id "$EC2_INSTANCE_ID" \
+            --query '{Status:Status,Stdout:StandardOutputContent,Stderr:StandardErrorContent}' \
+            --output json > deploy-result.json
+
+          cat deploy-result.json
+
+          STATUS=$(jq -r '.Status' deploy-result.json)
+
+          if [ "$STATUS" != "Success" ]; then
+            echo "Deployment failed: $STATUS"
+            exit 1
+          fi
+

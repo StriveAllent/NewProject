@@ -37,6 +37,17 @@ jobs:
       - name: Checkout source code
         uses: actions/checkout@v4
 
+      - name: Create Kafka Topic
+        run: |
+          docker exec ${{ job.services.kafka.id }} \
+            /opt/kafka/bin/kafka-topics.sh \
+            --bootstrap-server localhost:9092 \
+            --create \
+            --if-not-exists \
+            --topic order-created \
+            --partitions 1 \
+            --replication-factor 1
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:

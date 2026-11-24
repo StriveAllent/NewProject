@@ -5,7 +5,7 @@ FROM eclipse-temurin:17-jre
 WORKDIR /app
 
 # 将 Maven 打包生成的 jar 复制到容器
-COPY target/*.jar app.jar
+COPY target/orderservice-0.0.1-SNAPSHOT.jar  app.jar
 
 # 暴露 Spring Boot 端口
 EXPOSE 8090

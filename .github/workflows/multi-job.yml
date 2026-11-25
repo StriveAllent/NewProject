@@ -29,16 +29,51 @@ jobs:
 
       - name: Maven Build
         run: ./mvnw -B clean package
+      # 上传JAR包 提供给docker job 使用
+      - name: Upload JAR Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: orderservice-jar
+          path: target/*.jar
+          if-no-files-found: error
+          retention-days: 7
+
   docker:
     name: Docker Job
     needs: build
     runs-on: ubuntu-latest
     steps:
+      # 1. 获取源代码和 DockerFile GitHub Actions 现成 Action，作用是把当前 GitHub 仓库的源代码下载到 Runne
+      - name: Check Source Code
+        uses: actions/checkout@v4
+      # 查看Docker的版本
       - name: Show Docker Version
         run:  docker --version
+      # 下载JAR
+      - name: Download JAR Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: orderservice-jar
+          path: target/
+      # 检查镜像包
+      - name: Check JAR
+        run: ls -1h target/
+
+      # 运行Dockerfile 给镜像打标签
+      - name: Build Docker Images
+        run: |
+          IMAGE_TAG="${GITHUB_SHA::7}"
+          
+          docker build \
+          -f DockerFile \
+          -t orderservice:${IMAGE_TAG} .
+          
+          docker images orderservice:${IMAGE_TAG}
+        
 
   deploy:
     name: Deploy Application
+    needs: docker
     runs-on: ubuntu-latest
 
     steps:

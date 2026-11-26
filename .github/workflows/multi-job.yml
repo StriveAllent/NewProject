@@ -55,9 +55,15 @@ jobs:
         with:
           name: orderservice-jar
           path: target/
-      # 检查镜像包
+      # 检查JAR包
       - name: Check JAR
         run: ls -1h target/
+      # 配置AWS凭证
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{secrets.AWS_REGION}}
+          role-to-assume: ${{secrets.AWS_ROLE_ARN}}
 
       # 初始化Docker buildx
       - name: Set up Docker Buildx
@@ -69,7 +75,7 @@ jobs:
         with:
           context: .
           file: DockerFile
-          push: false
+          push: true
           tags: orderservice:${{ github.sha }}
 
 
